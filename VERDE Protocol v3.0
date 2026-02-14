@@ -1,0 +1,74 @@
+**Framework:** RWA + DePIN + veTokenomics + ZK-Identity
+**Versão:** 3.0 (Audit-Ready)
+
+Este repositório contém o código-fonte qualificado do Protocolo VERDE, atualizado para os padrões de segurança e economia dos melhores criptoativos em circulação (Chainlink, Curve, Polygon).
+
+---
+
+## 📋 Sumário
+1. [Governança veToken (Curve Style)](#1-governança-vetoken)
+2. [Oráculos Chainlink Functions](#2-oráculos-chainlink-functions)
+3. [Abstração de Conta (UX Sem Gás)](#3-abstração-de-conta)
+4. [Identidade ZK (Privacidade & Compliance)](#4-identidade-zk)
+5. [Firmware DePIN (Hardware Secury)](#5-firmware-depin)
+
+---
+
+## 1. Governança veToken
+**Referência:** *Curve Finance / Balancer*
+Alinha incentivos de longo prazo através do bloqueio de tokens (Vote Escrow).
+
+```solidity
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import "@openzeppelin/contracts/token/ERC20/extensions/ERC20Votes.sol";
+import "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+
+/**
+ * @title veVRD (Voting Escrow VERDE)
+ * @notice Implementa lock de tokens para governança e boost de rendimentos.
+ */
+contract VeVRD is ERC20Votes, ReentrancyGuard {
+    IERC20 public immutable token;
+    uint256 public constant MAX_LOCK_TIME = 4 * 365 days; 
+    
+    struct LockInfo {
+        uint256 amount;
+        uint256 end;
+    }
+    
+    mapping(address => LockInfo) public locks;
+
+    constructor(address _token) ERC20("Vote Escrowed VERDE", "veVRD") ERC20Permit("veVRD") {
+        token = IERC20(_token);
+    }
+
+    function createLock(uint256 _amount, uint256 _unlockTime) external nonReentrant {
+        require(_amount > 0, "Valor deve ser > 0");
+        require(locks[msg.sender].amount == 0, "Lock ja existe");
+        require(_unlockTime > block.timestamp, "Data no passado");
+        require(_unlockTime <= block.timestamp + MAX_LOCK_TIME, "Maximo 4 anos");
+
+        require(token.transferFrom(msg.sender, address(this), _amount), "Falha no transfer");
+
+        locks[msg.sender] = LockInfo({ amount: _amount, end: _unlockTime });
+
+        uint256 votingPower = (_amount * (_unlockTime - block.timestamp)) / MAX_LOCK_TIME;
+        _mint(msg.sender, votingPower);
+    }
+
+    function withdraw() external nonReentrant {
+        LockInfo memory userLock = locks[msg.sender];
+        require(block.timestamp >= userLock.end, "Lock ainda ativo");
+        uint256 amount = userLock.amount;
+        delete locks[msg.sender];
+        _burn(msg.sender, balanceOf(msg.sender));
+        require(token.transfer(msg.sender, amount), "Falha no saque");
+    }
+
+    function _update(address from, address to, uint256 value) internal override(ERC20Votes) {
+        super._update(from, to, value);
+    }
+}
